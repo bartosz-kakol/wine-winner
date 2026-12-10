@@ -560,6 +560,40 @@ BOOL WINAPI DECLSPEC_HOTPATCH CreateProcessInternalW( HANDLE token, const WCHAR 
         app_name = name;
     }
 
+    /* HACK: Steam's browser (steamwebhelper.exe, built on the Chromium Embedded Framework)
+     * presents its windows from a separate GPU process, which calls GetDC() on a window
+     * that belongs to the browser process and draws into it.  Only winex11 can draw into
+     * a window of another process (X11DRV_GetDC); with the other drivers win32u gives such
+     * a DC no surface, the pixels are dropped and Steam's windows stay black.
+     * Make Chromium run its GPU and display compositor code inside the browser process,
+     * without GPU acceleration.
+     * Also turn off Chromium's stack sampling profiler, which suspends the threads of its own
+     * process ten times a second to copy their stacks: a thread suspended inside dlopen() keeps
+     * the host loader lock, and the profiler then deadlocks in VirtualQuery() behind a thread
+     * that loads a Unix library with the virtual memory lock held.
+     * The crash handler is not a Chromium process. */
+    {
+        static const WCHAR flagsW[] = L" --no-sandbox --in-process-gpu --disable-gpu --disable-stack-profiler";
+        const WCHAR *base = wcsrchr( app_name, '\\' );
+
+        base = base ? base + 1 : app_name;
+        if (!wcsicmp( base, L"steamwebhelper.exe" ) &&
+            !wcsstr( tidy_cmdline, L"--type=crashpad-handler" ) &&
+            !wcsstr( tidy_cmdline, L"--in-process-gpu" ))
+        {
+            WCHAR *new_cmdline;
+
+            if ((new_cmdline = RtlAllocateHeap( GetProcessHeap(), 0, (lstrlenW(tidy_cmdline) + ARRAY_SIZE(flagsW)) * sizeof(WCHAR) )))
+            {
+                lstrcpyW( new_cmdline, tidy_cmdline );
+                lstrcatW( new_cmdline, flagsW );
+                TRACE( "changing command line to %s\n", debugstr_w(new_cmdline) );
+                if (tidy_cmdline != cmd_line) RtlFreeHeap( GetProcessHeap(), 0, tidy_cmdline );
+                tidy_cmdline = new_cmdline;
+            }
+        }
+    }
+
     /* Warn if unsupported features are used */
 
     if (flags & (IDLE_PRIORITY_CLASS | HIGH_PRIORITY_CLASS | REALTIME_PRIORITY_CLASS |
