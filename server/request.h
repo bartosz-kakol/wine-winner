@@ -53,6 +53,7 @@ extern int send_client_fd( struct process *process, int fd, obj_handle_t handle 
 extern void read_request( struct thread *thread );
 extern void write_reply( struct thread *thread );
 extern timeout_t monotonic_counter(void);
+extern timeout_t server_start_counter;
 extern void open_master_socket(void);
 extern void close_master_socket( timeout_t timeout );
 extern void shutdown_master_socket(void);
@@ -65,9 +66,12 @@ extern void trace_request(void);
 extern void trace_reply( enum request req, const union generic_reply *reply );
 
 /* get current tick count to return to client */
+/* It counts from the server's startup, like the boot time reported to clients,
+ * and not from the host's: a host that has been up for more than 24.8 days
+ * would give tick counts above 0x7fffffff, which some applications mishandle. */
 static inline unsigned int get_tick_count(void)
 {
-    return monotonic_counter() / 10000;
+    return (monotonic_counter() - server_start_counter) / 10000;
 }
 
 /* get the request vararg data */

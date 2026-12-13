@@ -312,7 +312,8 @@ static void atomic_store_long(volatile LONG *ptr, LONG value)
 
 static void set_user_shared_data_time(void)
 {
-    timeout_t tick_count = monotonic_time / 10000;
+    timeout_t interrupt_time = monotonic_time - server_start_counter;
+    timeout_t tick_count = interrupt_time / 10000;
     static timeout_t last_timezone_update, last_timezone_bias = 65535, adjusted_timezone_bias;
     static int current_year = -1;
     timeout_t timezone_bias;
@@ -351,9 +352,9 @@ static void set_user_shared_data_time(void)
     atomic_store_ulong(&user_shared_data->SystemTime.LowPart, current_time);
     atomic_store_long(&user_shared_data->SystemTime.High1Time, current_time >> 32);
 
-    atomic_store_long(&user_shared_data->InterruptTime.High2Time, monotonic_time >> 32);
-    atomic_store_ulong(&user_shared_data->InterruptTime.LowPart, monotonic_time);
-    atomic_store_long(&user_shared_data->InterruptTime.High1Time, monotonic_time >> 32);
+    atomic_store_long(&user_shared_data->InterruptTime.High2Time, interrupt_time >> 32);
+    atomic_store_ulong(&user_shared_data->InterruptTime.LowPart, interrupt_time);
+    atomic_store_long(&user_shared_data->InterruptTime.High1Time, interrupt_time >> 32);
 
     atomic_store_long(&user_shared_data->TickCount.High2Time, tick_count >> 32);
     atomic_store_ulong(&user_shared_data->TickCount.LowPart, tick_count);
@@ -923,6 +924,7 @@ void main_loop(void)
 
     set_current_time();
     server_start_time = current_time;
+    server_start_counter = monotonic_time;
 
     main_loop_epoll();
     /* fall through to normal poll loop */
