@@ -1,6 +1,6 @@
 # winner-11.23
 
-This branch is Wine 11.23 (tag `wine-11.23`) plus two downstream patches for
+This branch is Wine 11.23 (tag `wine-11.23`) plus three downstream patches for
 Winner, a macOS front end that runs Wine directly. Nothing else in the tree is changed.
 
 ## The patches
@@ -54,6 +54,36 @@ followed by a 64-bit jump, and the way back uses `lretq` instead of `ljmp`.
 Elsewhere nothing changes. With it, Blur starts and plays its intro videos on
 Gcenx's 11.23; CrossOver's own Wine 11.0 and Wine 10.0 also start it.
 
+### Tick count from the server's start
+
+`server: Count ticks from the server's start.`
+(`server/fd.c`, `server/request.c`, `server/request.h`)
+
+Wine's server publishes the host's uptime as the Windows tick count
+(`GetTickCount`, the interrupt time, and the times of messages and input). On
+macOS that is `mach_continuous_time`, which also counts while the Mac sleeps,
+and a Mac is often not restarted for weeks. After 24.8 days the tick count is
+above 0x7fffffff, and a program that treats a tick count or a difference of
+two as a signed number gets a negative one. Windows has the same limit; there
+a restart starts the count again.
+
+Blur computes its first user interface frame time as
+`(int)(GetTickCount() - 0)`. On a Mac that had been up for 29 days this was
+about -1,776,055 seconds; the screen after the logo videos takes that as its
+start timer and never begins, so the game shows a black screen with music
+while it keeps rendering empty frames. `GetMessageTime` was negative as well.
+
+With the patch the server remembers its monotonic counter at start and
+subtracts it from the tick count and the interrupt time in the shared data
+and from `get_tick_count()` (message and input times). Ticks then count from
+the start of the Wine server, which is also what Wine reports as the boot
+time. `monotonic_counter()` itself is unchanged: clients turn relative
+timeouts into absolute ones with `NtQueryPerformanceCounter`, and the server
+compares them with it. With a server built this way in Gcenx's 11.23, Blur
+reached its start screen in three runs, and a test program saw sleeps, waits
+and message times agree with each other. This is a downstream choice and is
+not meant for upstream.
+
 ## Releases
 
 A release is **not** a from-source build of this branch. It is Gcenx's
@@ -72,6 +102,14 @@ from `Wine Devel.app` to `Wine Devel Winner.app`. The archive is
 
 The first release (tag `11.23-winner`) predates the `wow64cpu` patch and
 replaces only the two `kernelbase.dll` files.
+
+The tick count patch is in `Contents/Resources/wine/bin/wineserver`, which no
+release replaces yet, and the steps below do not build it. A `wineserver`
+built with the configure line below was only used for testing. It differs from
+Gcenx's in three ways that a release has to settle first: its minimum macOS
+is the build machine's (27.2) and not 10.15, it is not signed at all where
+Gcenx's is signed ad hoc, and it is not linked with `libinotify`
+(`@rpath/libinotify.0.dylib`), which Gcenx's server uses.
 
 Nothing is re-signed. Gcenx's bundle carries no bundle-level code signature
 (there is no `Contents/_CodeSignature`), so no signature covers the
@@ -106,4 +144,5 @@ patches).
 
 Winner detects the Steam fix by the UTF-16LE string `--disable-stack-profiler`
 in `kernelbase.dll`. The `wow64cpu` patch can be recognised by the ASCII string
-`VirtualApple` in `wow64cpu.dll`.
+`VirtualApple` in `wow64cpu.dll`. The tick count patch leaves no string in
+`wineserver` to look for.
